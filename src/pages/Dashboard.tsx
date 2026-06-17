@@ -4,6 +4,7 @@ import {
   DollarSign,
   PackageMinus,
   ChevronRight,
+  TrendingDown,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useBakeryStore, todayStr } from "@/store";
@@ -17,6 +18,7 @@ export default function Dashboard() {
     getProductCost,
     getMonthlyStats,
     getWeeklyStats,
+    getProductStock,
   } = useBakeryStore();
 
   const today = todayStr();
@@ -24,19 +26,23 @@ export default function Dashboard() {
   const monthlyStats = getMonthlyStats(now.getFullYear(), now.getMonth() + 1);
   const todayPlan = getDailyPlan(today);
   const weeklyStats = getWeeklyStats();
+  const todayStock = getProductStock(today);
 
   const totalPlanToday = todayPlan.reduce((s, p) => s + p.planQuantity, 0);
   const todayCost = todayPlan.reduce(
     (s, p) => s + getProductCost(p.productId) * p.planQuantity,
     0
   );
+  const totalProducedToday = todayStock.reduce((s, p) => s + p.produced, 0);
+  const totalSoldToday = todayStock.reduce((s, p) => s + p.sold, 0);
+  const totalWastedToday = todayStock.reduce((s, p) => s + p.wasted, 0);
 
   const lowStockItems = ingredients.filter(
     (i) => i.stock <= i.safetyStock * 1.5
   );
 
-  const topProducts = [...weeklyStats.productStats]
-    .sort((a, b) => b.planTotal - a.planTotal)
+  const topSellers = [...weeklyStats.productStats]
+    .sort((a, b) => b.sold - a.sold)
     .slice(0, 4);
 
   const highWasteProducts = [...weeklyStats.productStats]
@@ -55,10 +61,10 @@ export default function Dashboard() {
               <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center">
                 <TrendingUp className="w-5 h-5" />
               </div>
-              <span className="text-xs text-white/70">本月</span>
+              <span className="text-xs text-white/70">本月实际</span>
             </div>
             <p className="text-3xl font-bold">¥{monthlyStats.totalRevenue.toFixed(0)}</p>
-            <p className="text-sm text-white/70 mt-1">预计销售额</p>
+            <p className="text-sm text-white/70 mt-1">已售销售额</p>
           </div>
         </div>
 
@@ -71,8 +77,8 @@ export default function Dashboard() {
               </div>
               <span className="text-xs text-white/70">本月</span>
             </div>
-            <p className="text-3xl font-bold">¥{monthlyStats.profit.toFixed(0)}</p>
-            <p className="text-sm text-white/70 mt-1">预估毛利</p>
+            <p className="text-3xl font-bold">¥{monthlyStats.netProfit.toFixed(0)}</p>
+            <p className="text-sm text-white/70 mt-1">净利润 (扣损耗)</p>
           </div>
         </div>
 
@@ -86,7 +92,7 @@ export default function Dashboard() {
               <span className="text-xs text-white/80">今日计划</span>
             </div>
             <p className="text-3xl font-bold">{totalPlanToday}<span className="text-lg font-normal ml-1">个</span></p>
-            <p className="text-sm text-white/80 mt-1">原料成本 ¥{todayCost.toFixed(0)}</p>
+            <p className="text-sm text-white/80 mt-1">已生产 {totalProducedToday} 个</p>
           </div>
         </div>
 
@@ -95,12 +101,12 @@ export default function Dashboard() {
           <div className="relative">
             <div className="flex items-center justify-between mb-4">
               <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center">
-                <AlertTriangle className="w-5 h-5" />
+                <TrendingDown className="w-5 h-5" />
               </div>
-              <span className="text-xs text-white/80">本月</span>
+              <span className="text-xs text-white/80">本月损耗</span>
             </div>
             <p className="text-3xl font-bold">¥{monthlyStats.totalWasteCost.toFixed(0)}</p>
-            <p className="text-sm text-white/80 mt-1">损耗率 {monthlyStats.wasteRate}%</p>
+            <p className="text-sm text-white/80 mt-1">损耗 {monthlyStats.totalWasted} 个 / {monthlyStats.wasteRate}%</p>
           </div>
         </div>
       </div>
@@ -186,11 +192,11 @@ export default function Dashboard() {
 
         <div className="card">
           <h3 className="text-lg font-bold text-caramel-900 mb-1">本周畅销榜</h3>
-          <p className="text-sm text-caramel-500 mb-5">按生产数量排名</p>
+          <p className="text-sm text-caramel-500 mb-5">按实际卖出数量排名</p>
           <div className="space-y-3">
-            {topProducts.map((p, idx) => {
-              const maxVal = topProducts[0]?.planTotal || 1;
-              const percent = (p.planTotal / maxVal) * 100;
+            {topSellers.map((p, idx) => {
+              const maxVal = topSellers[0]?.sold || 1;
+              const percent = (p.sold / maxVal) * 100;
               const colors = [
                 "from-caramel-500 to-caramel-600",
                 "from-wheat-500 to-wheat-600",
@@ -216,7 +222,7 @@ export default function Dashboard() {
                       </span>
                     </div>
                     <span className="text-sm font-semibold text-caramel-700">
-                      {p.planTotal}个
+                      卖出 {p.sold}个
                     </span>
                   </div>
                   <div className="h-2 bg-caramel-50 rounded-full overflow-hidden">
@@ -265,7 +271,7 @@ export default function Dashboard() {
                       />
                     </div>
                     <p className="text-xs text-caramel-500 mt-1">
-                      损耗 {p.wasteTotal} 个 / 生产 {p.planTotal} 个
+                      损耗 {p.wasted} 个 / 生产 {p.produced} 个
                     </p>
                   </div>
                 </div>
@@ -321,6 +327,46 @@ export default function Dashboard() {
               );
             })}
           </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3 className="text-lg font-bold text-caramel-900 mb-1">今日成品库存</h3>
+        <p className="text-sm text-caramel-500 mb-5">
+          已生产 {totalProducedToday} 个 · 已卖出 {totalSoldToday} 个 · 损耗 {totalWastedToday} 个
+        </p>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+          {todayStock.map((s) => (
+            <div
+              key={s.product.id}
+              className="p-4 rounded-xl bg-gradient-to-br from-cream-50 to-white border border-caramel-100"
+            >
+              <div className="flex items-center gap-2 mb-3">
+                <span className="text-2xl">{s.product.emoji}</span>
+                <span className="font-medium text-caramel-800 text-sm">
+                  {s.product.name}
+                </span>
+              </div>
+              <div className="text-2xl font-bold text-caramel-900 mb-2">
+                {s.stock}
+                <span className="text-sm font-normal text-caramel-500 ml-1">个剩余</span>
+              </div>
+              <div className="text-xs text-caramel-500 space-y-0.5">
+                <div className="flex justify-between">
+                  <span>生产</span>
+                  <span className="font-medium text-caramel-700">{s.produced}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>卖出</span>
+                  <span className="font-medium text-matcha-600">{s.sold}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>损耗</span>
+                  <span className="font-medium text-tomato-600">{s.wasted}</span>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </div>

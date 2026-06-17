@@ -27,6 +27,7 @@ export interface DailyPlan {
   productId: string;
   planQuantity: number;
   actualQuantity: number;
+  isConfirmed: boolean;
 }
 
 export interface WasteRecord {

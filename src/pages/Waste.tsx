@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { Plus, Trash2, Calendar, AlertCircle, Filter } from "lucide-react";
+import { Plus, Trash2, Calendar, AlertCircle, Filter, PackageCheck } from "lucide-react";
 import { useBakeryStore, todayStr } from "@/store";
 import { cn } from "@/lib/utils";
 import type { WasteReason } from "@/types";
@@ -13,6 +13,8 @@ export default function Waste() {
     addWasteRecord,
     deleteWasteRecord,
     getProductCost,
+    getProductStock,
+    canAddWaste,
   } = useBakeryStore();
 
   const [date, setDate] = useState(todayStr());
@@ -23,20 +25,41 @@ export default function Waste() {
     quantity: "",
     reason: "未售出" as WasteReason,
   });
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const productStock = getProductStock(date);
+  const stockMap = useMemo(() => {
+    const m = new Map<string, { produced: number; stock: number; wasted: number }>();
+    productStock.forEach((s) =>
+      m.set(s.product.id, { produced: s.produced, stock: s.stock, wasted: s.wasted })
+    );
+    return m;
+  }, [productStock]);
 
   const handleSubmit = () => {
     if (!form.productId || !form.quantity || parseInt(form.quantity) <= 0) return;
     const qty = parseInt(form.quantity);
-    const unitCost = getProductCost(form.productId);
-    addWasteRecord({
+
+    if (!canAddWaste(date, form.productId, qty)) {
+      const stock = stockMap.get(form.productId)?.stock || 0;
+      setErrorMsg(`库存不足！当前成品库存只有 ${stock} 个`);
+      return;
+    }
+
+    const success = addWasteRecord({
       date,
       productId: form.productId,
       quantity: qty,
       reason: form.reason,
-      unitCost,
     });
-    setForm({ productId: "", quantity: "", reason: "未售出" });
-    setShowForm(false);
+
+    if (success) {
+      setForm({ productId: "", quantity: "", reason: "未售出" });
+      setShowForm(false);
+      setErrorMsg("");
+    } else {
+      setErrorMsg("记录失败，请检查库存");
+    }
   };
 
   const filteredRecords = useMemo(() => {
@@ -75,6 +98,10 @@ export default function Waste() {
   };
 
   const uniqueDates = [...new Set(wasteRecords.map((w) => w.date))].sort().reverse();
+
+  const currentStock = stockMap.get(form.productId)?.stock || 0;
+  const currentQty = parseInt(form.quantity) || 0;
+  const isOverStock = form.productId && currentQty > currentStock;
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -131,33 +158,31 @@ export default function Waste() {
           <p className="text-xs text-caramel-500 mt-1">损失 ¥{monthTotalCost.toFixed(2)}</p>
         </div>
 
-        <div className="card !p-4 bg-gradient-to-br from-wheat-50 to-white col-span-2">
-          <p className="text-xs font-medium text-wheat-600 mb-2">损耗原因占比（本月）</p>
-          <div className="flex items-end gap-3 h-12">
-            {REASONS.map((r) => {
-              const qty = monthWaste
-                .filter((w) => w.reason === r)
-                .reduce((s, w) => s + w.quantity, 0);
-              const max = Math.max(
-                1,
-                ...REASONS.map((rr) =>
-                  monthWaste
-                    .filter((w) => w.reason === rr)
-                    .reduce((s, w) => s + w.quantity, 0)
-                )
-              );
-              return (
-                <div key={r} className="flex-1 flex flex-col items-center">
-                  <div
-                    className="w-full rounded-t-lg bg-gradient-to-t from-wheat-400 to-wheat-300 transition-all"
-                    style={{ height: `${(qty / max) * 100}%`, minHeight: "4px" }}
-                  />
-                  <p className="text-xs text-caramel-500 mt-1.5">
-                    {r} {qty}
-                  </p>
+        <div className="card !p-4 bg-gradient-to-br from-matcha-50 to-white col-span-2">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-medium text-matcha-600">今日成品库存</span>
+            <div className="w-8 h-8 rounded-lg bg-matcha-100 flex items-center justify-center">
+              <PackageCheck className="w-4 h-4 text-matcha-600" />
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {productStock
+              .filter((s) => s.produced > 0)
+              .map((s) => (
+                <div
+                  key={s.product.id}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-matcha-100"
+                >
+                  <span className="text-base">{s.product.emoji}</span>
+                  <span className="text-sm font-medium text-caramel-700">
+                    {s.stock}
+                  </span>
+                  <span className="text-xs text-caramel-400">/ {s.produced}</span>
                 </div>
-              );
-            })}
+              ))}
+            {productStock.filter((s) => s.produced > 0).length === 0 && (
+              <span className="text-sm text-caramel-400">今日暂无生产记录</span>
+            )}
           </div>
         </div>
       </div>
@@ -340,15 +365,23 @@ export default function Waste() {
                 </label>
                 <select
                   value={form.productId}
-                  onChange={(e) => setForm((f) => ({ ...f, productId: e.target.value }))}
+                  onChange={(e) => {
+                    setForm((f) => ({ ...f, productId: e.target.value }));
+                    setErrorMsg("");
+                  }}
                   className="input-field"
                 >
                   <option value="">请选择产品...</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.emoji} {p.name}（成本 ¥{getProductCost(p.id).toFixed(2)}）
-                    </option>
-                  ))}
+                  {products.map((p) => {
+                    const s = stockMap.get(p.id);
+                    const stock = s?.stock || 0;
+                    const produced = s?.produced || 0;
+                    return (
+                      <option key={p.id} value={p.id}>
+                        {p.emoji} {p.name}（库存 {stock}/{produced}个）
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
               <div>
@@ -359,12 +392,34 @@ export default function Waste() {
                   type="number"
                   min={1}
                   value={form.quantity}
-                  onChange={(e) => setForm((f) => ({ ...f, quantity: e.target.value }))}
+                  onChange={(e) => {
+                    setForm((f) => ({ ...f, quantity: e.target.value }));
+                    setErrorMsg("");
+                  }}
                   placeholder="输入数量..."
-                  className="input-field"
+                  className={`input-field ${isOverStock ? "!border-tomato-400 !ring-tomato-100" : ""}`}
                 />
-                {form.productId && form.quantity && parseInt(form.quantity) > 0 && (
-                  <p className="text-xs text-tomato-600 mt-2">
+                {form.productId && (
+                  <p className="text-xs text-caramel-500 mt-1.5">
+                    当前成品库存：<b className="text-matcha-600">{currentStock}</b> 个
+                    {currentStock > 0 && (
+                      <button
+                        onClick={() => setForm((f) => ({ ...f, quantity: String(currentStock) }))}
+                        className="ml-2 text-caramel-500 hover:text-caramel-700 underline"
+                      >
+                        全部损耗
+                      </button>
+                    )}
+                  </p>
+                )}
+                {isOverStock && (
+                  <p className="text-xs text-tomato-600 mt-1.5 flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    数量超过当前库存！最多可记 {currentStock} 个
+                  </p>
+                )}
+                {form.productId && form.quantity && parseInt(form.quantity) > 0 && !isOverStock && (
+                  <p className="text-xs text-tomato-600 mt-1.5">
                     预计损失金额：¥
                     {(getProductCost(form.productId) * parseInt(form.quantity)).toFixed(2)}
                   </p>
@@ -391,12 +446,29 @@ export default function Waste() {
                   ))}
                 </div>
               </div>
+
+              {errorMsg && (
+                <div className="p-3 rounded-xl bg-tomato-50 text-tomato-700 text-sm flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  {errorMsg}
+                </div>
+              )}
             </div>
             <div className="flex items-center justify-end gap-3 px-7 py-5 border-t border-caramel-100">
-              <button onClick={() => setShowForm(false)} className="btn-secondary">
+              <button
+                onClick={() => {
+                  setShowForm(false);
+                  setErrorMsg("");
+                }}
+                className="btn-secondary"
+              >
                 取消
               </button>
-              <button onClick={handleSubmit} className="btn-primary">
+              <button
+                onClick={handleSubmit}
+                disabled={isOverStock || !form.productId || !form.quantity}
+                className="btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
+              >
                 确认记录
               </button>
             </div>

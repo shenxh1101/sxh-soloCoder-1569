@@ -1,5 +1,14 @@
 import { useState, useMemo } from "react";
-import { Minus, Plus, Calendar, ChefHat, CheckCircle, Sparkles } from "lucide-react";
+import {
+  Minus,
+  Plus,
+  Calendar,
+  ChefHat,
+  CheckCircle,
+  Sparkles,
+  XCircle,
+  AlertTriangle,
+} from "lucide-react";
 import { useBakeryStore, todayStr } from "@/store";
 import { useNavigate } from "react-router-dom";
 
@@ -13,12 +22,14 @@ export default function DailyPlan() {
     setDailyPlan,
     getDailyIngredientDemand,
     confirmProduction,
-    dailyPlans,
+    cancelProduction,
+    getProductStock,
   } = useBakeryStore();
 
   const [date, setDate] = useState(todayStr());
   const plan = getDailyPlan(date);
   const demand = getDailyIngredientDemand(date);
+  const stock = getProductStock(date);
 
   const planMap = useMemo(() => {
     const m = new Map<string, number>();
@@ -26,26 +37,57 @@ export default function DailyPlan() {
     return m;
   }, [plan]);
 
+  const confirmedMap = useMemo(() => {
+    const m = new Map<string, boolean>();
+    plan.forEach((p) => m.set(p.productId, p.isConfirmed));
+    return m;
+  }, [plan]);
+
+  const stockMap = useMemo(() => {
+    const m = new Map<string, { produced: number; wasted: number; sold: number; stock: number }>();
+    stock.forEach((s) => m.set(s.product.id, { produced: s.produced, wasted: s.wasted, sold: s.sold, stock: s.stock }));
+    return m;
+  }, [stock]);
+
+  const anyConfirmed = plan.some((p) => p.isConfirmed);
+  const allConfirmed = plan.length > 0 && plan.every((p) => p.isConfirmed || p.planQuantity === 0);
+
   const totals = useMemo(() => {
     let totalQty = 0;
     let totalCost = 0;
     let totalRevenue = 0;
+    let totalProduced = 0;
+    let totalWasted = 0;
+    let totalSold = 0;
     products.forEach((p) => {
       const qty = planMap.get(p.id) || 0;
+      const s = stockMap.get(p.id);
       totalQty += qty;
       totalCost += qty * getProductCost(p.id);
       totalRevenue += qty * p.salePrice;
+      if (s) {
+        totalProduced += s.produced;
+        totalWasted += s.wasted;
+        totalSold += s.sold;
+      }
     });
-    return { totalQty, totalCost, totalRevenue };
-  }, [products, planMap, getProductCost]);
-
-  const todayPlanObj = dailyPlans.find(
-    (d) => d.date === date && d.actualQuantity > 0
-  );
-  const isConfirmed = !!todayPlanObj;
+    return { totalQty, totalCost, totalRevenue, totalProduced, totalWasted, totalSold };
+  }, [products, planMap, stockMap, getProductCost]);
 
   const handleQtyChange = (productId: string, qty: number) => {
     setDailyPlan(date, productId, Math.max(0, qty));
+  };
+
+  const handleConfirm = () => {
+    if (confirm("确认开始生产？将自动扣减原料库存并生成成品库存")) {
+      confirmProduction(date);
+    }
+  };
+
+  const handleCancel = () => {
+    if (confirm("确定要取消今日生产吗？将退回原料库存，已记录的损耗不会受影响")) {
+      cancelProduction(date);
+    }
   };
 
   return (
@@ -57,7 +99,7 @@ export default function DailyPlan() {
             输入计划数量，系统自动计算原料需求
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-caramel-200 shadow-card">
             <Calendar className="w-4 h-4 text-caramel-500" />
             <input
@@ -67,20 +109,19 @@ export default function DailyPlan() {
               className="bg-transparent outline-none text-caramel-800 font-medium"
             />
           </div>
-          {totals.totalQty > 0 && !isConfirmed && (
-            <button
-              onClick={() => {
-                if (confirm("确认开始生产？将自动扣减原料库存")) {
-                  confirmProduction(date);
-                }
-              }}
-              className="btn-primary"
-            >
+          {totals.totalQty > 0 && !allConfirmed && (
+            <button onClick={handleConfirm} className="btn-primary">
               <CheckCircle className="w-4 h-4" />
               确认生产
             </button>
           )}
-          {totals.totalQty > 0 && !isConfirmed && (
+          {anyConfirmed && (
+            <button onClick={handleCancel} className="btn-secondary !bg-tomato-50 !text-tomato-600 !border-tomato-200 hover:!bg-tomato-100">
+              <XCircle className="w-4 h-4" />
+              取消生产
+            </button>
+          )}
+          {totals.totalQty > 0 && (
             <button onClick={() => navigate("/purchase")} className="btn-secondary">
               <Sparkles className="w-4 h-4" />
               生成采购清单
@@ -89,19 +130,22 @@ export default function DailyPlan() {
         </div>
       </div>
 
-      {isConfirmed && (
+      {anyConfirmed && (
         <div className="p-4 rounded-2xl bg-matcha-50 border border-matcha-200 flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-matcha-100 flex items-center justify-center">
             <CheckCircle className="w-5 h-5 text-matcha-600" />
           </div>
-          <div>
+          <div className="flex-1">
             <p className="font-semibold text-matcha-700">今日生产已确认</p>
-            <p className="text-sm text-matcha-600">原料库存已自动扣减，祝您大卖！</p>
+            <p className="text-sm text-matcha-600">
+              原料库存已扣减，成品库存已生成。已生产 {totals.totalProduced} 个，
+              已卖出 {totals.totalSold} 个，损耗 {totals.totalWasted} 个
+            </p>
           </div>
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
         <div className="card !p-4 bg-gradient-to-br from-caramel-50 to-white">
           <p className="text-xs text-caramel-500 mb-1">计划总数</p>
           <p className="text-2xl font-bold text-caramel-800">
@@ -110,21 +154,36 @@ export default function DailyPlan() {
           </p>
         </div>
         <div className="card !p-4 bg-gradient-to-br from-wheat-50 to-white">
-          <p className="text-xs text-caramel-500 mb-1">原料成本</p>
-          <p className="text-2xl font-bold text-caramel-800">
-            ¥{totals.totalCost.toFixed(2)}
+          <p className="text-xs text-caramel-500 mb-1">已生产</p>
+          <p className="text-2xl font-bold text-wheat-600">
+            {totals.totalProduced}
+            <span className="text-sm font-normal ml-1 text-wheat-400">个</span>
           </p>
         </div>
         <div className="card !p-4 bg-gradient-to-br from-matcha-50 to-white">
-          <p className="text-xs text-caramel-500 mb-1">预估收入</p>
+          <p className="text-xs text-caramel-500 mb-1">已卖出</p>
           <p className="text-2xl font-bold text-matcha-600">
-            ¥{totals.totalRevenue.toFixed(2)}
+            {totals.totalSold}
+            <span className="text-sm font-normal ml-1 text-matcha-400">个</span>
+          </p>
+        </div>
+        <div className="card !p-4 bg-gradient-to-br from-tomato-50 to-white">
+          <p className="text-xs text-caramel-500 mb-1">已损耗</p>
+          <p className="text-2xl font-bold text-tomato-500">
+            {totals.totalWasted}
+            <span className="text-sm font-normal ml-1 text-tomato-300">个</span>
           </p>
         </div>
         <div className="card !p-4 bg-gradient-to-br from-cream-50 to-white">
-          <p className="text-xs text-caramel-500 mb-1">预估毛利</p>
+          <p className="text-xs text-caramel-500 mb-1">原料成本</p>
           <p className="text-2xl font-bold text-caramel-700">
-            ¥{(totals.totalRevenue - totals.totalCost).toFixed(2)}
+            ¥{totals.totalCost.toFixed(0)}
+          </p>
+        </div>
+        <div className="card !p-4 bg-gradient-to-br from-cream-50 to-white">
+          <p className="text-xs text-caramel-500 mb-1">预估收入</p>
+          <p className="text-2xl font-bold text-caramel-800">
+            ¥{totals.totalRevenue.toFixed(0)}
           </p>
         </div>
       </div>
@@ -140,10 +199,15 @@ export default function DailyPlan() {
               const qty = planMap.get(p.id) || 0;
               const cost = getProductCost(p.id);
               const recipe = getProductRecipe(p.id);
+              const isConfirmed = confirmedMap.get(p.id) || false;
+              const s = stockMap.get(p.id);
+
               return (
                 <div
                   key={p.id}
-                  className="p-4 rounded-2xl border border-caramel-100 bg-gradient-to-br from-white to-cream-50/50 hover:border-caramel-200 transition-all"
+                  className={`p-4 rounded-2xl border bg-gradient-to-br from-white to-cream-50/50 hover:border-caramel-200 transition-all ${
+                    isConfirmed ? "border-matcha-200 ring-2 ring-matcha-100" : "border-caramel-100"
+                  }`}
                 >
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-3">
@@ -151,51 +215,86 @@ export default function DailyPlan() {
                         {p.emoji}
                       </div>
                       <div>
-                        <h5 className="font-semibold text-caramel-800">{p.name}</h5>
+                        <div className="flex items-center gap-2">
+                          <h5 className="font-semibold text-caramel-800">{p.name}</h5>
+                          {isConfirmed && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-matcha-100 text-matcha-700 font-medium">
+                              已生产
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-caramel-500">
                           成本 ¥{cost.toFixed(2)} · 售价 ¥{p.salePrice.toFixed(2)}
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => handleQtyChange(p.id, qty - 10)}
-                        className="w-7 h-7 rounded-lg bg-caramel-50 text-caramel-600 text-xs font-medium hover:bg-caramel-100 transition-colors"
-                      >
-                        -10
-                      </button>
-                      <button
-                        onClick={() => handleQtyChange(p.id, qty - 1)}
-                        className="w-9 h-9 rounded-xl bg-caramel-100 text-caramel-700 flex items-center justify-center hover:bg-caramel-200 transition-colors"
-                      >
-                        <Minus className="w-4 h-4" />
-                      </button>
-                      <input
-                        type="number"
-                        min={0}
-                        value={qty || ""}
-                        placeholder="0"
-                        onChange={(e) =>
-                          handleQtyChange(p.id, parseInt(e.target.value) || 0)
-                        }
-                        className="w-16 text-center font-bold text-xl text-caramel-800 bg-transparent outline-none"
-                      />
-                      <button
-                        onClick={() => handleQtyChange(p.id, qty + 1)}
-                        className="w-9 h-9 rounded-xl bg-caramel-600 text-white flex items-center justify-center hover:bg-caramel-700 transition-colors"
-                      >
-                        <Plus className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleQtyChange(p.id, qty + 10)}
-                        className="w-7 h-7 rounded-lg bg-caramel-50 text-caramel-600 text-xs font-medium hover:bg-caramel-100 transition-colors"
-                      >
-                        +10
-                      </button>
-                    </div>
                   </div>
+
+                  {s && isConfirmed && (
+                    <div className="mb-3 p-2.5 rounded-xl bg-matcha-50/50 border border-matcha-100">
+                      <div className="grid grid-cols-3 gap-2 text-xs">
+                        <div className="text-center">
+                          <p className="text-caramel-500">已生产</p>
+                          <p className="font-bold text-caramel-800 text-base">{s.produced}</p>
+                        </div>
+                        <div className="text-center">
+                          <p className="text-caramel-500">剩余</p>
+                          <p className="font-bold text-matcha-600 text-base">{s.stock}</p>
+                        </div>
+                        <div className="text-center">
+                          <p className="text-caramel-500">损耗</p>
+                          <p className="font-bold text-tomato-500 text-base">{s.wasted}</p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-center gap-1.5">
+                    <button
+                      onClick={() => handleQtyChange(p.id, qty - 10)}
+                      className="w-7 h-7 rounded-lg bg-caramel-50 text-caramel-600 text-xs font-medium hover:bg-caramel-100 transition-colors"
+                    >
+                      -10
+                    </button>
+                    <button
+                      onClick={() => handleQtyChange(p.id, qty - 1)}
+                      className="w-9 h-9 rounded-xl bg-caramel-100 text-caramel-700 flex items-center justify-center hover:bg-caramel-200 transition-colors"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <input
+                      type="number"
+                      min={0}
+                      value={qty || ""}
+                      placeholder="0"
+                      onChange={(e) =>
+                        handleQtyChange(p.id, parseInt(e.target.value) || 0)
+                      }
+                      className="w-16 text-center font-bold text-xl text-caramel-800 bg-transparent outline-none"
+                    />
+                    <button
+                      onClick={() => handleQtyChange(p.id, qty + 1)}
+                      className="w-9 h-9 rounded-xl bg-caramel-600 text-white flex items-center justify-center hover:bg-caramel-700 transition-colors"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleQtyChange(p.id, qty + 10)}
+                      className="w-7 h-7 rounded-lg bg-caramel-50 text-caramel-600 text-xs font-medium hover:bg-caramel-100 transition-colors"
+                    >
+                      +10
+                    </button>
+                  </div>
+
+                  {isConfirmed && qty > s?.produced! && (
+                    <div className="mt-2 flex items-center gap-1.5 text-xs text-wheat-600 bg-wheat-50 p-2 rounded-lg">
+                      <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+                      <span>计划已增加，需再次点"确认生产"才能扣减原料</span>
+                    </div>
+                  )}
+
                   {recipe.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="mt-3 flex flex-wrap gap-1.5">
                       {recipe.slice(0, 5).map((r) => (
                         <span
                           key={r.id}
@@ -207,6 +306,7 @@ export default function DailyPlan() {
                       ))}
                     </div>
                   )}
+
                   {qty > 0 && (
                     <div className="mt-3 pt-3 border-t border-caramel-100 flex items-center justify-between text-xs">
                       <span className="text-caramel-500">小计成本</span>

@@ -14,7 +14,7 @@ import {
   Pie,
   Cell,
 } from "recharts";
-import { TrendingUp, TrendingDown, Award, AlertTriangle } from "lucide-react";
+import { TrendingUp, TrendingDown, Award, AlertTriangle, ShoppingCart } from "lucide-react";
 import { useBakeryStore } from "@/store";
 import { cn } from "@/lib/utils";
 
@@ -33,16 +33,15 @@ export default function Statistics() {
   const salesRanking = [...weeklyStats.productStats]
     .map((s) => ({
       ...s,
-      revenue: s.planTotal * (products.find((p) => p.id === s.productId)?.salePrice || 0),
-      cost: s.planTotal * getProductCost(s.productId),
+      cost: s.sold * getProductCost(s.productId),
     }))
     .sort((a, b) => b.revenue - a.revenue);
 
   const wasteRanking = [...weeklyStats.productStats]
-    .filter((s) => s.wasteTotal > 0)
+    .filter((s) => s.wasted > 0)
     .map((s) => ({
       ...s,
-      wasteCost: s.wasteTotal * getProductCost(s.productId),
+      wasteCost: s.wasted * getProductCost(s.productId),
     }))
     .sort((a, b) => b.wasteRate - a.wasteRate);
 
@@ -50,13 +49,17 @@ export default function Statistics() {
     const stat = weeklyStats.productStats.find((s) => s.productId === p.id);
     return {
       name: `${p.emoji} ${p.name}`,
-      value: stat?.planTotal || 0,
+      value: stat?.sold || 0,
       color: COLORS[idx % COLORS.length],
     };
   }).filter(d => d.value > 0);
 
   const bestSeller = salesRanking[0];
   const worstWaste = wasteRanking[0];
+
+  const grossMargin = monthStats.totalRevenue > 0
+    ? ((monthStats.grossProfit / monthStats.totalRevenue) * 100)
+    : 0;
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -83,17 +86,17 @@ export default function Statistics() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="stat-card bg-gradient-to-br from-caramel-500 via-caramel-600 to-caramel-700 text-white">
           <div className="absolute -right-6 -top-6 w-32 h-32 rounded-full bg-white/10" />
           <div className="relative">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-xs text-white/70">本月销售额</span>
+              <span className="text-xs text-white/70">本月已售营收</span>
               <TrendingUp className="w-5 h-5 text-white/80" />
             </div>
-            <p className="text-3xl font-bold">¥{monthStats.totalRevenue.toFixed(0)}</p>
-            <p className="text-sm text-white/70 mt-1.5">
-              预计利润 ¥{monthStats.profit.toFixed(0)}
+            <p className="text-2xl font-bold">¥{monthStats.totalRevenue.toFixed(0)}</p>
+            <p className="text-xs text-white/70 mt-1.5">
+              卖出 {monthStats.totalSold} 个
             </p>
           </div>
         </div>
@@ -102,56 +105,42 @@ export default function Statistics() {
           <div className="absolute -right-6 -top-6 w-32 h-32 rounded-full bg-white/10" />
           <div className="relative">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-xs text-white/80">本月总成本</span>
+              <span className="text-xs text-white/80">本月净利润</span>
               <Award className="w-5 h-5 text-white/80" />
             </div>
-            <p className="text-3xl font-bold">¥{monthStats.totalCost.toFixed(0)}</p>
-            <p className="text-sm text-white/80 mt-1.5">
-              利润率 {monthStats.totalRevenue > 0
-                ? ((monthStats.profit / monthStats.totalRevenue) * 100).toFixed(1)
-                : 0}%
+            <p className="text-2xl font-bold">¥{monthStats.netProfit.toFixed(0)}</p>
+            <p className="text-xs text-white/80 mt-1.5">
+              毛利率 {grossMargin.toFixed(1)}%
             </p>
           </div>
         </div>
 
-        <div className="card">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-10 h-10 rounded-xl bg-wheat-100 flex items-center justify-center">
-              <Award className="w-5 h-5 text-wheat-600" />
+        <div className="stat-card bg-gradient-to-br from-wheat-400 via-wheat-500 to-wheat-600 text-white">
+          <div className="absolute -right-6 -top-6 w-32 h-32 rounded-full bg-white/10" />
+          <div className="relative">
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs text-white/80">本月生产</span>
+              <ShoppingCart className="w-5 h-5 text-white/80" />
             </div>
-            <div>
-              <p className="text-xs text-caramel-500">本周畅销王</p>
-              <p className="text-lg font-bold text-caramel-800">
-                {bestSeller ? `${bestSeller.emoji} ${bestSeller.productName}` : "—"}
-              </p>
-            </div>
+            <p className="text-2xl font-bold">{monthStats.totalProduced}<span className="text-sm font-normal ml-1">个</span></p>
+            <p className="text-xs text-white/80 mt-1.5">
+              成本 ¥{monthStats.totalCost.toFixed(0)}
+            </p>
           </div>
-          <div className="text-2xl font-bold text-matcha-600">
-            ¥{bestSeller?.revenue.toFixed(0) || 0}
-          </div>
-          <p className="text-xs text-caramel-500 mt-0.5">
-            销售 {bestSeller?.planTotal || 0} 个
-          </p>
         </div>
 
-        <div className="card">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-10 h-10 rounded-xl bg-tomato-100 flex items-center justify-center">
-              <AlertTriangle className="w-5 h-5 text-tomato-600" />
+        <div className="stat-card bg-gradient-to-br from-tomato-400 via-tomato-500 to-tomato-600 text-white">
+          <div className="absolute -right-6 -top-6 w-32 h-32 rounded-full bg-white/10" />
+          <div className="relative">
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs text-white/80">本月损耗</span>
+              <AlertTriangle className="w-5 h-5 text-white/80" />
             </div>
-            <div>
-              <p className="text-xs text-caramel-500">损耗最严重</p>
-              <p className="text-lg font-bold text-caramel-800">
-                {worstWaste ? `${worstWaste.emoji} ${worstWaste.productName}` : "无"}
-              </p>
-            </div>
+            <p className="text-2xl font-bold">¥{monthStats.totalWasteCost.toFixed(0)}</p>
+            <p className="text-xs text-white/80 mt-1.5">
+              {monthStats.totalWasted} 个 / {monthStats.wasteRate}%
+            </p>
           </div>
-          <div className="text-2xl font-bold text-tomato-600">
-            {worstWaste?.wasteRate || 0}%
-          </div>
-          <p className="text-xs text-caramel-500 mt-0.5">
-            浪费 ¥{worstWaste?.wasteCost.toFixed(2) || 0}
-          </p>
         </div>
       </div>
 
@@ -218,8 +207,8 @@ export default function Statistics() {
         </div>
 
         <div className="card">
-          <h4 className="font-bold text-caramel-900 mb-1">本周产量占比</h4>
-          <p className="text-xs text-caramel-500 mb-4">各产品生产数量分布</p>
+          <h4 className="font-bold text-caramel-900 mb-1">本周销量占比</h4>
+          <p className="text-xs text-caramel-500 mb-4">各产品实际卖出数量</p>
           {pieData.length > 0 ? (
             <>
               <div className="h-52">
@@ -263,7 +252,7 @@ export default function Statistics() {
             </>
           ) : (
             <div className="h-64 flex items-center justify-center text-caramel-400 text-sm">
-              暂无生产数据
+              暂无销售数据
             </div>
           )}
         </div>
@@ -273,7 +262,7 @@ export default function Statistics() {
         <div className="card">
           <h4 className="font-bold text-caramel-900 mb-4 flex items-center gap-2">
             <TrendingUp className="w-5 h-5 text-matcha-500" />
-            本周销售排行
+            本周销售排行（按实际卖出）
           </h4>
           <div className="space-y-3">
             {salesRanking.map((s, idx) => {
@@ -297,11 +286,14 @@ export default function Statistics() {
                         {idx + 1}
                       </span>
                       <span className="text-2xl">{s.emoji}</span>
-                      <span className="font-semibold text-caramel-800">{s.productName}</span>
+                      <div>
+                        <span className="font-semibold text-caramel-800">{s.productName}</span>
+                        <p className="text-xs text-caramel-500">卖出 {s.sold} / 生产 {s.produced}</p>
+                      </div>
                     </div>
                     <div className="text-right">
                       <p className="font-bold text-caramel-800">¥{s.revenue.toFixed(0)}</p>
-                      <p className="text-xs text-caramel-500">{s.planTotal}个</p>
+                      <p className="text-xs text-matcha-600">损耗率 {s.wasteRate}%</p>
                     </div>
                   </div>
                   <div className="h-2 bg-caramel-100/60 rounded-full overflow-hidden">
@@ -381,6 +373,14 @@ export default function Statistics() {
               </ResponsiveContainer>
             </div>
           )}
+          {wasteRanking.length > 0 && (
+            <div className="mt-4 p-3 rounded-xl bg-tomato-50 border border-tomato-100">
+              <p className="text-sm text-tomato-700">
+                💡 <b>建议：</b>损耗率最高的是「{wasteRanking[0].productName}」，
+                下次可以考虑少做 <b className="font-bold">{Math.round(wasteRanking[0].wasted * 0.8)}</b> 个
+              </p>
+            </div>
+          )}
         </div>
       </div>
 
@@ -391,7 +391,7 @@ export default function Statistics() {
             <p className="font-semibold text-matcha-700 mb-1">👍 做得好的</p>
             <p className="text-sm text-caramel-700 leading-relaxed">
               {bestSeller
-                ? `「${bestSeller.productName}」贡献了最高营收 ¥${bestSeller.revenue.toFixed(
+                ? `「${bestSeller.productName}」卖出 ${bestSeller.sold} 个，贡献最高营收 ¥${bestSeller.revenue.toFixed(
                     0
                   )}，建议增加备货量或搭配套餐推广。`
                 : "暂无销售数据，开始记录每日计划吧！"}
@@ -401,29 +401,22 @@ export default function Statistics() {
             <p className="font-semibold text-tomato-700 mb-1">⚠️ 需要改进</p>
             <p className="text-sm text-caramel-700 leading-relaxed">
               {worstWaste
-                ? `「${worstWaste.productName}」损耗率高达 ${worstWaste.wasteRate}%，建议减少 ${Math.round(
-                    worstWaste.wasteTotal * 0.7
-                  )} 个生产量或调整销售策略。`
+                ? `「${worstWaste.productName}」损耗率高达 ${worstWaste.wasteRate}%，
+                    浪费了 ${worstWaste.wasted} 个 (¥${worstWaste.wasteCost.toFixed(2)})，
+                    建议减少产量或改进销售策略。`
                 : "当前零损耗，继续保持！"}
             </p>
           </div>
           <div className="p-4 rounded-2xl bg-gradient-to-br from-wheat-50 to-white border border-wheat-300">
-            <p className="font-semibold text-wheat-700 mb-1">📈 本月毛利率</p>
+            <p className="font-semibold text-wheat-700 mb-1">� 本月经营概览</p>
             <p className="text-sm text-caramel-700 leading-relaxed">
-              本月毛利率约{" "}
-              <b className={cn(
-                monthStats.totalRevenue > 0 && (monthStats.profit / monthStats.totalRevenue) * 100 > 50
-                  ? "text-matcha-600"
-                  : "text-wheat-700"
-              )}>
-                {monthStats.totalRevenue > 0
-                  ? ((monthStats.profit / monthStats.totalRevenue) * 100).toFixed(1)
-                  : 0}
-                %
-              </b>
-              {monthStats.totalRevenue > 0 && (monthStats.profit / monthStats.totalRevenue) * 100 < 50
-                ? "，建议适当提高售价或寻找更优质的原料供应商。"
-                : "，保持在健康水平。"}
+              本月生产 <b>{monthStats.totalProduced}</b> 个，
+              卖出 <b className="text-matcha-600">{monthStats.totalSold}</b> 个，
+              损耗 <b className="text-tomato-600">{monthStats.totalWasted}</b> 个，
+              净利润 <b>¥{monthStats.netProfit.toFixed(0)}</b>。
+              {monthStats.wasteRate > 15
+                ? " 损耗偏高，建议优化生产计划。"
+                : " 整体经营状况良好，继续保持！"}
             </p>
           </div>
         </div>

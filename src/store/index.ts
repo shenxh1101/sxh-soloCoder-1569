@@ -92,6 +92,30 @@ const initialWasteHistory: WasteRecord[] = (() => {
   return records;
 })();
 
+const initialDailyPlans: DailyPlan[] = (() => {
+  const plans: DailyPlan[] = [];
+  const now = new Date();
+  for (let i = 1; i <= 14; i++) {
+    const d = new Date(now);
+    d.setDate(d.getDate() - i);
+    const dateStr = d.toISOString().slice(0, 10);
+    const day = d.getDay();
+    const isWeekend = day === 0 || day === 6;
+    initialProducts.forEach((p, idx) => {
+      const basePlan = isWeekend ? [30, 25, 20, 40, 35][idx] : [20, 18, 15, 30, 25][idx];
+      plans.push({
+        id: genId(),
+        date: dateStr,
+        productId: p.id,
+        planQuantity: basePlan,
+        actualQuantity: basePlan,
+        isConfirmed: true,
+      });
+    });
+  }
+  return plans;
+})();
+
 interface BakeryState {
   ingredients: Ingredient[];
   products: Product[];
@@ -117,32 +141,52 @@ interface BakeryState {
   getDailyPlan: (date: string) => DailyPlan[];
   getDailyIngredientDemand: (date: string) => { ingredient: Ingredient; demand: number; needPurchase: number }[];
   confirmProduction: (date: string) => void;
+  cancelProduction: (date: string) => void;
 
-  addWasteRecord: (r: Omit<WasteRecord, "id">) => void;
+  getProductStock: (date: string) => {
+    product: Product;
+    produced: number;
+    wasted: number;
+    sold: number;
+    stock: number;
+    unitCost: number;
+  }[];
+  canAddWaste: (date: string, productId: string, quantity: number) => boolean;
+
+  addWasteRecord: (r: Omit<WasteRecord, "id" | "unitCost">) => boolean;
   deleteWasteRecord: (id: string) => void;
 
   getMonthlyStats: (year: number, month: number) => {
+    totalProduced: number;
+    totalSold: number;
+    totalWasted: number;
     totalCost: number;
     totalWasteCost: number;
     wasteRate: number;
     totalRevenue: number;
-    profit: number;
+    grossProfit: number;
+    netProfit: number;
   };
   getWeeklyStats: () => {
     productStats: {
       productId: string;
       productName: string;
       emoji: string;
-      planTotal: number;
-      wasteTotal: number;
+      produced: number;
+      sold: number;
+      wasted: number;
       wasteRate: number;
+      revenue: number;
     }[];
   };
   getDailyTrend: (days: number) => {
     date: string;
+    produced: number;
+    sold: number;
     cost: number;
     waste: number;
     revenue: number;
+    profit: number;
   }[];
 }
 
@@ -152,7 +196,7 @@ export const useBakeryStore = create<BakeryState>()(
       ingredients: initialIngredients,
       products: initialProducts,
       recipes: initialRecipes,
-      dailyPlans: [],
+      dailyPlans: initialDailyPlans,
       wasteRecords: initialWasteHistory,
 
       getProductCost: (productId) => {
@@ -254,6 +298,7 @@ export const useBakeryStore = create<BakeryState>()(
                 productId,
                 planQuantity,
                 actualQuantity: 0,
+                isConfirmed: false,
               },
             ],
           };
@@ -289,8 +334,11 @@ export const useBakeryStore = create<BakeryState>()(
       confirmProduction: (date) => {
         const { dailyPlans, recipes, ingredients } = get();
         const plans = dailyPlans.filter((d) => d.date === date);
+        const confirmedPlans = plans.filter((p) => p.isConfirmed);
+        const newPlans = plans.filter((p) => !p.isConfirmed);
+
         const usageMap = new Map<string, number>();
-        plans.forEach((p) => {
+        newPlans.forEach((p) => {
           recipes
             .filter((r) => r.productId === p.productId)
             .forEach((r) => {
@@ -298,20 +346,91 @@ export const useBakeryStore = create<BakeryState>()(
               usageMap.set(r.ingredientId, curr + r.quantity * p.planQuantity);
             });
         });
+
+        void confirmedPlans;
+
         set((s) => ({
           ingredients: s.ingredients.map((ing) => {
             const usage = usageMap.get(ing.id) || 0;
             return { ...ing, stock: Math.max(0, ing.stock - usage) };
           }),
           dailyPlans: s.dailyPlans.map((d) =>
-            d.date === date ? { ...d, actualQuantity: d.planQuantity } : d
+            d.date === date && !d.isConfirmed
+              ? { ...d, actualQuantity: d.planQuantity, isConfirmed: true }
+              : d
           ),
         }));
       },
 
-      addWasteRecord: (r) => {
-        set((s) => ({ wasteRecords: [...s.wasteRecords, { ...r, id: genId() }] }));
+      cancelProduction: (date) => {
+        const { dailyPlans, recipes, ingredients } = get();
+        const plans = dailyPlans.filter((d) => d.date === date && d.isConfirmed);
+
+        const usageMap = new Map<string, number>();
+        plans.forEach((p) => {
+          recipes
+            .filter((r) => r.productId === p.productId)
+            .forEach((r) => {
+              const curr = usageMap.get(r.ingredientId) || 0;
+              usageMap.set(r.ingredientId, curr + r.quantity * p.actualQuantity);
+            });
+        });
+
+        set((s) => ({
+          ingredients: s.ingredients.map((ing) => {
+            const usage = usageMap.get(ing.id) || 0;
+            return { ...ing, stock: ing.stock + usage };
+          }),
+          dailyPlans: s.dailyPlans.map((d) =>
+            d.date === date ? { ...d, actualQuantity: 0, isConfirmed: false } : d
+          ),
+        }));
       },
+
+      getProductStock: (date) => {
+        const { dailyPlans, wasteRecords, products, getProductCost } = get();
+        const plans = dailyPlans.filter((d) => d.date === date);
+        const wastes = wasteRecords.filter((w) => w.date === date);
+
+        return products.map((p) => {
+          const plan = plans.find((d) => d.productId === p.id);
+          const produced = plan?.actualQuantity || 0;
+          const wasteQty = wastes
+            .filter((w) => w.productId === p.id)
+            .reduce((sum, w) => sum + w.quantity, 0);
+          const sold = Math.max(0, produced - wasteQty);
+          const stock = Math.max(0, produced - wasteQty);
+          const unitCost = getProductCost(p.id);
+
+          return {
+            product: p,
+            produced,
+            wasted: wasteQty,
+            sold,
+            stock,
+            unitCost,
+          };
+        });
+      },
+
+      canAddWaste: (date, productId, quantity) => {
+        const stock = get().getProductStock(date).find((s) => s.product.id === productId);
+        if (!stock) return false;
+        return quantity <= stock.stock;
+      },
+
+      addWasteRecord: (r) => {
+        const { getProductCost, canAddWaste } = get();
+        if (!canAddWaste(r.date, r.productId, r.quantity)) {
+          return false;
+        }
+        const unitCost = getProductCost(r.productId);
+        set((s) => ({
+          wasteRecords: [...s.wasteRecords, { ...r, id: genId(), unitCost }],
+        }));
+        return true;
+      },
+
       deleteWasteRecord: (id) => {
         set((s) => ({
           wasteRecords: s.wasteRecords.filter((w) => w.id !== id),
@@ -321,35 +440,48 @@ export const useBakeryStore = create<BakeryState>()(
       getMonthlyStats: (year, month) => {
         const { dailyPlans, wasteRecords, products, getProductCost } = get();
         const prefix = `${year}-${String(month).padStart(2, "0")}`;
+
+        let totalProduced = 0;
+        let totalSold = 0;
+        let totalWasted = 0;
         let totalCost = 0;
         let totalWasteCost = 0;
         let totalRevenue = 0;
 
-        dailyPlans
-          .filter((d) => d.date.startsWith(prefix))
-          .forEach((d) => {
-            const cost = getProductCost(d.productId);
-            const p = products.find((x) => x.id === d.productId);
-            totalCost += cost * d.actualQuantity;
-            if (p) totalRevenue += p.salePrice * (d.actualQuantity - 0);
-          });
+        const monthPlans = dailyPlans.filter((d) => d.date.startsWith(prefix));
+        const monthWastes = wasteRecords.filter((w) => w.date.startsWith(prefix));
 
-        wasteRecords
-          .filter((w) => w.date.startsWith(prefix))
-          .forEach((w) => {
-            const cost = getProductCost(w.productId);
-            totalWasteCost += cost * w.quantity;
-          });
+        monthPlans.forEach((d) => {
+          const cost = getProductCost(d.productId);
+          const p = products.find((x) => x.id === d.productId);
+          const produced = d.actualQuantity || 0;
+          const wasteQty = monthWastes
+            .filter((w) => w.productId === d.productId && w.date === d.date)
+            .reduce((sum, w) => sum + w.quantity, 0);
+          const sold = Math.max(0, produced - wasteQty);
 
-        totalCost += totalWasteCost;
-        const wasteRate = totalCost > 0 ? (totalWasteCost / totalCost) * 100 : 0;
+          totalProduced += produced;
+          totalWasted += wasteQty;
+          totalSold += sold;
+          totalCost += cost * produced;
+          totalWasteCost += cost * wasteQty;
+          if (p) totalRevenue += p.salePrice * sold;
+        });
+
+        const wasteRate = totalProduced > 0 ? (totalWasted / totalProduced) * 100 : 0;
+        const grossProfit = totalRevenue - (totalCost - totalWasteCost);
+        const netProfit = totalRevenue - totalCost;
 
         return {
+          totalProduced,
+          totalSold,
+          totalWasted,
           totalCost: Math.round(totalCost * 100) / 100,
           totalWasteCost: Math.round(totalWasteCost * 100) / 100,
           wasteRate: Math.round(wasteRate * 10) / 10,
           totalRevenue: Math.round(totalRevenue * 100) / 100,
-          profit: Math.round((totalRevenue - totalCost) * 100) / 100,
+          grossProfit: Math.round(grossProfit * 100) / 100,
+          netProfit: Math.round(netProfit * 100) / 100,
         };
       },
 
@@ -361,67 +493,92 @@ export const useBakeryStore = create<BakeryState>()(
         const startStr = weekStart.toISOString().slice(0, 10);
 
         const productStats = products.map((p) => {
-          let planTotal = 0;
-          let wasteTotal = 0;
+          let produced = 0;
+          let wasted = 0;
 
-          dailyPlans
-            .filter((d) => d.productId === p.id && d.date >= startStr)
-            .forEach((d) => (planTotal += d.actualQuantity || d.planQuantity));
+          const weekPlans = dailyPlans.filter(
+            (d) => d.productId === p.id && d.date >= startStr
+          );
 
-          wasteRecords
-            .filter((w) => w.productId === p.id && w.date >= startStr)
-            .forEach((w) => (wasteTotal += w.quantity));
+          weekPlans.forEach((d) => {
+            produced += d.actualQuantity || d.planQuantity;
+            const dayWaste = wasteRecords
+              .filter((w) => w.productId === p.id && w.date === d.date)
+              .reduce((sum, w) => sum + w.quantity, 0);
+            wasted += dayWaste;
+          });
 
-          const wasteRate = planTotal > 0 ? (wasteTotal / planTotal) * 100 : 0;
+          const sold = Math.max(0, produced - wasted);
+          const wasteRate = produced > 0 ? (wasted / produced) * 100 : 0;
+          const revenue = sold * p.salePrice;
           void getProductCost;
 
           return {
             productId: p.id,
             productName: p.name,
             emoji: p.emoji,
-            planTotal,
-            wasteTotal,
+            produced,
+            sold,
+            wasted,
             wasteRate: Math.round(wasteRate * 10) / 10,
+            revenue: Math.round(revenue * 100) / 100,
           };
         });
+
         return { productStats };
       },
 
       getDailyTrend: (days) => {
         const { dailyPlans, wasteRecords, products, getProductCost } = get();
         const now = new Date();
-        const result: { date: string; cost: number; waste: number; revenue: number }[] = [];
+        const result: {
+          date: string;
+          produced: number;
+          sold: number;
+          cost: number;
+          waste: number;
+          revenue: number;
+          profit: number;
+        }[] = [];
 
         for (let i = days - 1; i >= 0; i--) {
           const d = new Date(now);
           d.setDate(d.getDate() - i);
           const dateStr = d.toISOString().slice(0, 10);
+
+          let produced = 0;
+          let sold = 0;
           let cost = 0;
           let waste = 0;
           let revenue = 0;
 
-          dailyPlans
-            .filter((dp) => dp.date === dateStr)
-            .forEach((dp) => {
-              const c = getProductCost(dp.productId);
-              const qty = dp.actualQuantity || dp.planQuantity;
-              cost += c * qty;
-              const p = products.find((x) => x.id === dp.productId);
-              if (p) revenue += p.salePrice * qty;
-            });
+          const dayPlans = dailyPlans.filter((dp) => dp.date === dateStr);
+          const dayWastes = wasteRecords.filter((w) => w.date === dateStr);
 
-          wasteRecords
-            .filter((w) => w.date === dateStr)
-            .forEach((w) => {
-              const c = getProductCost(w.productId);
-              waste += c * w.quantity;
-            });
+          dayPlans.forEach((dp) => {
+            const c = getProductCost(dp.productId);
+            const qty = dp.actualQuantity || dp.planQuantity;
+            const wasteQty = dayWastes
+              .filter((w) => w.productId === dp.productId)
+              .reduce((sum, w) => sum + w.quantity, 0);
+            const soldQty = Math.max(0, qty - wasteQty);
+            const p = products.find((x) => x.id === dp.productId);
+
+            produced += qty;
+            sold += soldQty;
+            cost += c * qty;
+            waste += c * wasteQty;
+            if (p) revenue += p.salePrice * soldQty;
+          });
 
           result.push({
             date: dateStr.slice(5),
-            cost: Math.round((cost + waste) * 100) / 100,
+            produced,
+            sold,
+            cost: Math.round(cost * 100) / 100,
             waste: Math.round(waste * 100) / 100,
             revenue: Math.round(revenue * 100) / 100,
+            profit: Math.round((revenue - cost) * 100) / 100,
           });
         }
         return result;
