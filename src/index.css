@@ -1,0 +1,80 @@
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700;900&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  line-height: 1.5;
+  font-weight: 400;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: linear-gradient(135deg, #fff8f0 0%, #fff5e6 50%, #ffeed9 100%);
+  background-attachment: fixed;
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: #e8b86d transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background-color: #e8b86d;
+    border-radius: 3px;
+  }
+  .text-shadow-soft {
+    text-shadow: 0 1px 2px rgba(139, 94, 60, 0.1);
+  }
+  .bg-pattern-bakery {
+    background-image: radial-gradient(
+        circle at 20% 50%,
+        rgba(232, 184, 109, 0.08) 0%,
+        transparent 50%
+      ),
+      radial-gradient(
+        circle at 80% 20%,
+        rgba(139, 94, 60, 0.06) 0%,
+        transparent 50%
+      );
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-caramel-700 text-white font-medium shadow-soft hover:bg-caramel-800 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 active:translate-y-0;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-cream-100 text-caramel-700 font-medium border border-caramel-200 hover:bg-caramel-50 hover:border-caramel-300 transition-all duration-200;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-tomato-500 text-white font-medium hover:bg-tomato-600 hover:-translate-y-0.5 transition-all duration-200;
+  }
+  .card {
+    @apply bg-white/90 backdrop-blur-sm rounded-2xl shadow-card border border-white/60 p-5 transition-all duration-300 hover:shadow-soft;
+  }
+  .input-field {
+    @apply w-full px-3.5 py-2.5 rounded-xl border border-caramel-200 bg-white/95 text-caramel-900 placeholder:text-caramel-300 focus:outline-none focus:ring-2 focus:ring-caramel-400 focus:border-transparent transition-all duration-200;
+  }
+  .badge {
+    @apply inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium;
+  }
+  .stat-card {
+    @apply relative overflow-hidden rounded-2xl p-6 shadow-soft transition-all duration-300 hover:-translate-y-1;
+  }
+}
